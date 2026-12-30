@@ -1,0 +1,171 @@
+{
+  "candidate": "VCC-STUDIO-19",
+  "version": "1.8.0",
+  "bundle_dir": "vcc-studio-19-v1.8.0",
+  "launcher": "LAUNCH.py",
+  "launcher_abs_path": "C:\\Users\\jason\\.vibe\\scratch\\5af1f46e-4ca5-46ea-bee8-a9aebd026693\\vcc-studio-19-v1.8.0\\LAUNCH.py",
+  "created_utc": "2026-12-29T15:22:55Z",
+  "seat": "Vibe Computer Code — Mistral Vibe (Vibe Desktop)",
+  "notes": [
+    "Successor candidate v1.8.0 to vcc-studio-18-v1.7.0 (VCC-STUDIO-18) and all earlier candidates, all preserved byte-identical and untouched.",
+    "All validated modules are byte-identical hash-pinned copies under their exact sibling directory names; no tested algorithm was duplicated or rewritten. session_coordinator.py, open_saved_plan.py, create_revised_copy.py, mix_plan*.py, pane UIs and the verified engines are byte-identical to v1.7.0.",
+    "New in v1.8.0: shared_session_ui.py v1.8 runs the confirmed render in a WORKER THREAD (queue + root.after polling, no reentrant update()); mix_render.py v0.2.0 splits confirm-time revalidation (capture_confirmed_snapshot, Tk main thread only) from execution (execute_captured_snapshot, worker-safe, uses ONLY the captured snapshot); resolve_pending composes the same steps so its behavior is unchanged. LAUNCH.py v1.8 (version/docstring only, no new CLI mode); updated README.md.",
+    "While the render owns its confirmed snapshot every interactive control in the window is disabled and every shared handler is guarded (session/draft changes blocked); no in-flight cancel - the status says honestly the render must finish before closing; unexpected worker exceptions give a truthful failure and the busy state is always cleared; the main thread re-checks the shared selection before publish-by-rename.",
+    "DSP, frame counts, gain/trim and no-implicit-normalization unchanged: v1.7.0 and v1.8.0 mixrender CLI renders of the same demo package are byte-identical (sha256 cb92384f8df27e870aa3b5aff1d1841b15b7e1d8c21c8a91aba743a191d598b2), and the UI worker path output is byte-identical to the direct flow path output (verified in vcc-studio-19-test-responsive.py).",
+    "Confirm/cancel-before-work, no-overwrite and .inprogress verify/publish-by-rename rules preserved; close guard while busy preserved.",
+    "Modules reference each other via HERE.parent-relative paths, so imports resolve inside the bundle with no dependence on the original scratch trees.",
+    "Local-only: no network, no install, no upload, no release; runnable local candidate, not install approval, host test or user acceptance. Synthetic material only; no listening/sound-quality claim."
+  ],
+  "files": {
+    "create_revised_copy.py": {
+      "sha256": "3b78a8723db75da87e12c0858ccfb6815f040f7ae97856984fe586b60b76201c",
+      "bytes": 24427,
+      "origin": "vcc-studio-18-v1.7.0/create_revised_copy.py",
+      "origin_sha256": "3b78a8723db75da87e12c0858ccfb6815f040f7ae97856984fe586b60b76201c",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "demo/demo-package/session-manifest.json": {
+      "sha256": "3b4db03f125e106a9edc7b34a20630cc05f4f24ca8b414fe31db07033964c215",
+      "bytes": 778,
+      "origin": "vcc-studio-18-v1.7.0/demo/demo-package/session-manifest.json",
+      "origin_sha256": "3b4db03f125e106a9edc7b34a20630cc05f4f24ca8b414fe31db07033964c215",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "demo/demo-package/stems/silence.wav": {
+      "sha256": "a286cd3f10a7f0c9382cfe7b2dd392b51b65f7c1286712e5289fd2ce6c9918dc",
+      "bytes": 192044,
+      "origin": "vcc-studio-18-v1.7.0/demo/demo-package/stems/silence.wav",
+      "origin_sha256": "a286cd3f10a7f0c9382cfe7b2dd392b51b65f7c1286712e5289fd2ce6c9918dc",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "demo/demo-package/stems/tone.wav": {
+      "sha256": "47815c825222667c5cb9dc57cbc4ed328d208cb43a218d3129faa33346f24a25",
+      "bytes": 430124,
+      "origin": "vcc-studio-18-v1.7.0/demo/demo-package/stems/tone.wav",
+      "origin_sha256": "47815c825222667c5cb9dc57cbc4ed328d208cb43a218d3129faa33346f24a25",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "LAUNCH.py": {
+      "sha256": "5e49314fa911e7777a6e998746595474c2e936abe3c304e24543aed119ec89fb",
+      "bytes": 34695,
+      "origin": "new version in v1.8.0 (VCC-STUDIO-19); the v1.7.0 counterpart is preserved byte-identical in vcc-studio-18-v1.7.0",
+      "differs_from_v1.7.0_counterpart": true
+    },
+    "mix_plan.py": {
+      "sha256": "8186afe95a00fc40e7c58446c10a0936a3b993e9c4d8b770e9f3453bf64fa102",
+      "bytes": 16258,
+      "origin": "vcc-studio-18-v1.7.0/mix_plan.py",
+      "origin_sha256": "8186afe95a00fc40e7c58446c10a0936a3b993e9c4d8b770e9f3453bf64fa102",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "mix_plan_import.py": {
+      "sha256": "9ddb5245fbf966c25e5d4d17355973cb8e3eb74f1bb12a64ccf1090f1dcb5250",
+      "bytes": 6483,
+      "origin": "vcc-studio-18-v1.7.0/mix_plan_import.py",
+      "origin_sha256": "9ddb5245fbf966c25e5d4d17355973cb8e3eb74f1bb12a64ccf1090f1dcb5250",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "mix_plan_panel.py": {
+      "sha256": "d2e720c7306e5fd5ea7ecd484516d6a2897f7f09fe4243368a91578fbfca9024",
+      "bytes": 11757,
+      "origin": "vcc-studio-18-v1.7.0/mix_plan_panel.py",
+      "origin_sha256": "d2e720c7306e5fd5ea7ecd484516d6a2897f7f09fe4243368a91578fbfca9024",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "mix_plan_ui.py": {
+      "sha256": "20784d5d624589f840be704d20b48e5e40e8e7a1d077b1456180488ded058131",
+      "bytes": 20337,
+      "origin": "vcc-studio-18-v1.7.0/mix_plan_ui.py",
+      "origin_sha256": "20784d5d624589f840be704d20b48e5e40e8e7a1d077b1456180488ded058131",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "mix_render.py": {
+      "sha256": "0de598c973c6d4089be2e1ae4a14c003a8953b6a5c4c97e613f7f997615f9180",
+      "bytes": 36269,
+      "origin": "new version in v1.8.0 (VCC-STUDIO-19); the v1.7.0 counterpart is preserved byte-identical in vcc-studio-18-v1.7.0",
+      "differs_from_v1.7.0_counterpart": true
+    },
+    "open_saved_plan.py": {
+      "sha256": "5d067c99d8e1f9494e6f2d3a9cd78ba0aa88e34562788ccfd5c66f8181e7b68a",
+      "bytes": 9775,
+      "origin": "vcc-studio-18-v1.7.0/open_saved_plan.py",
+      "origin_sha256": "5d067c99d8e1f9494e6f2d3a9cd78ba0aa88e34562788ccfd5c66f8181e7b68a",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "README.md": {
+      "sha256": "239280d57d615ea5f9443235c64c34e076892e4174f048b8a109fb8a0f50f295",
+      "bytes": 17770,
+      "origin": "new version in v1.8.0 (VCC-STUDIO-19); the v1.7.0 counterpart is preserved byte-identical in vcc-studio-18-v1.7.0",
+      "differs_from_v1.7.0_counterpart": true
+    },
+    "session_coordinator.py": {
+      "sha256": "16133459fcc5c83edaa8dfc111a5c0eb06b8d1fd131004acfa2bfb9e95a8e4fd",
+      "bytes": 16154,
+      "origin": "vcc-studio-18-v1.7.0/session_coordinator.py",
+      "origin_sha256": "16133459fcc5c83edaa8dfc111a5c0eb06b8d1fd131004acfa2bfb9e95a8e4fd",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "shared_session_ui.py": {
+      "sha256": "ad56cb02ee8db4455e7786d0c87149ad0bbefb7057d92d83bc917d9f8cf20fb4",
+      "bytes": 64735,
+      "origin": "new version in v1.8.0 (VCC-STUDIO-19); the v1.7.0 counterpart is preserved byte-identical in vcc-studio-18-v1.7.0",
+      "differs_from_v1.7.0_counterpart": true
+    },
+    "test_mix_plan_import.py": {
+      "sha256": "40ffefa77cacb89a31a5af80d33ae78f9e315107defc711d1fc337ff5e1a8b1d",
+      "bytes": 6188,
+      "origin": "vcc-studio-18-v1.7.0/test_mix_plan_import.py",
+      "origin_sha256": "40ffefa77cacb89a31a5af80d33ae78f9e315107defc711d1fc337ff5e1a8b1d",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "vcc-studio-07-v2/session_manifest.py": {
+      "sha256": "3b3491821c05ff24627a6313ceb772d275a0999f4692d131c74aef7bc6d6cdfc",
+      "bytes": 28200,
+      "origin": "vcc-studio-18-v1.7.0/vcc-studio-07-v2/session_manifest.py",
+      "origin_sha256": "3b3491821c05ff24627a6313ceb772d275a0999f4692d131c74aef7bc6d6cdfc",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "vcc-studio-08-v2/session_preview.py": {
+      "sha256": "ecc1cce916a6d2d27f634603b70c538ffe4bde053fd4f426d9939e666a4606c6",
+      "bytes": 16950,
+      "origin": "vcc-studio-18-v1.7.0/vcc-studio-08-v2/session_preview.py",
+      "origin_sha256": "ecc1cce916a6d2d27f634603b70c538ffe4bde053fd4f426d9939e666a4606c6",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "vcc-studio-09-v2/inspector_model.py": {
+      "sha256": "3e6e22a6d5e09832277aa549328a3c5d6ed9fdb652d6164f1eb8ee7b3564ef0c",
+      "bytes": 12087,
+      "origin": "vcc-studio-18-v1.7.0/vcc-studio-09-v2/inspector_model.py",
+      "origin_sha256": "3e6e22a6d5e09832277aa549328a3c5d6ed9fdb652d6164f1eb8ee7b3564ef0c",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "vcc-studio-09-v2/session_inspector.py": {
+      "sha256": "eea1c10d70077ea1d4180ae7d1cc6cd6bf3892121aed8b10cf05afe3e30e7a39",
+      "bytes": 10073,
+      "origin": "vcc-studio-18-v1.7.0/vcc-studio-09-v2/session_inspector.py",
+      "origin_sha256": "eea1c10d70077ea1d4180ae7d1cc6cd6bf3892121aed8b10cf05afe3e30e7a39",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "vcc-studio-10-v2/copy_model.py": {
+      "sha256": "54f2757ceb7dee9ef5b76bb967371d89d2d81fab756e6cf461a9210ac333630b",
+      "bytes": 11859,
+      "origin": "vcc-studio-18-v1.7.0/vcc-studio-10-v2/copy_model.py",
+      "origin_sha256": "54f2757ceb7dee9ef5b76bb967371d89d2d81fab756e6cf461a9210ac333630b",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "vcc-studio-10-v2/session_copy_ui.py": {
+      "sha256": "53cfb8fb4214fbdaed33adde8324d7dba2d399460c73f7465ae7619ff5f3c1ff",
+      "bytes": 8967,
+      "origin": "vcc-studio-18-v1.7.0/vcc-studio-10-v2/session_copy_ui.py",
+      "origin_sha256": "53cfb8fb4214fbdaed33adde8324d7dba2d399460c73f7465ae7619ff5f3c1ff",
+      "byte_identical_to_v1.7.0_bundle": true
+    },
+    "vcc-studio-10-v2/session_manifest_v2.py": {
+      "sha256": "ccb9f866572f17d28341ee356c47c8dbba1b87e0218e0d57f8e808b90bd1e5a0",
+      "bytes": 29593,
+      "origin": "vcc-studio-18-v1.7.0/vcc-studio-10-v2/session_manifest_v2.py",
+      "origin_sha256": "ccb9f866572f17d28341ee356c47c8dbba1b87e0218e0d57f8e808b90bd1e5a0",
+      "byte_identical_to_v1.7.0_bundle": true
+    }
+  }
+}
