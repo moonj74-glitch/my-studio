@@ -59,7 +59,6 @@ rendering, network or screen control.
 """
 import hashlib
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -264,20 +263,21 @@ class CreateRevisedCopyFlow:
             return {"ok": False, "status": "refused", "error": self._status_message}
         # copy-boundary snapshot of the source BEFORE any write
         source_before = _tree(pkg)
-        if _sha(pkg / sm.MANIFEST_NAME) != reviewed_sha:
+        manifest_bytes = (pkg / sm.MANIFEST_NAME).read_bytes()
+        if hashlib.sha256(manifest_bytes).hexdigest() != reviewed_sha:
             self._set_status("revised copy refused: source manifest identity changed before "
                              "the copy boundary; nothing written", False)
             return {"ok": False, "status": "refused", "error": self._status_message}
         # full source manifest records (the validated summary omits size_bytes)
-        src_manifest = json.loads((pkg / sm.MANIFEST_NAME).read_text(encoding="utf-8"))
+        src_manifest = json.loads(manifest_bytes)
         stems = src_manifest["stems"]
         expected_out_files = {sm.MANIFEST_NAME} | {s["path"] for s in stems}
-        dest_created = False
-        staging_created = False
+        dest_created = []
+        staging_created = []
         try:
             # 1. identity-bound disposable staging copy (existing verified engine)
-            smv.restore_package(pkg, staging, expected_manifest_sha256=reviewed_sha)
-            staging_created = True
+            smv.restore_package(pkg, staging, expected_manifest_sha256=reviewed_sha,
+                                ownership=staging_created)
             # 2. existing verified build ON the staging copy -> NEW output package
             #    carrying the draft mix metadata (audio copied byte-identical)
             stem_sources = [{
@@ -291,8 +291,7 @@ class CreateRevisedCopyFlow:
             } for s in stems]
             build = sm.build_package(stem_sources, dest,
                                      tempo_bpm=fresh["tempo_bpm"],
-                                     sample_rate=fresh["sample_rate"])
-            dest_created = True
+                                     sample_rate=fresh["sample_rate"], ownership=dest_created)
             # 3. output checks: manifest values + byte-identical audio
             problems = []
             out_verify = sm.verify_package(dest)
@@ -338,7 +337,7 @@ class CreateRevisedCopyFlow:
                 raise RuntimeError("output/source checks failed: " + "; ".join(problems))
             # 5. cleanup of the disposable staging copy - only after verifying it
             #    is exactly this attempt's snapshot
-            cleanup_note = self._remove_staging(staging, reviewed_sha, stems)
+            cleanup_note = sm.cleanup_package(staging_created)
             if cleanup_note is not None:
                 # staging could not be safely removed: truthful, no success claim
                 self._set_status("revised copy completed at " + str(dest) + " and passed all "
@@ -376,12 +375,12 @@ class CreateRevisedCopyFlow:
         except Exception as e:
             # truthful failure: clean up ONLY what this attempt verifiably created
             notes = []
-            if dest_created or dest.exists():
-                note = self._remove_output(dest, expected_out_files)
+            if dest_created:
+                note = sm.cleanup_package(dest_created)
                 if note:
                     notes.append("output cleanup: " + note)
-            if staging_created or staging.exists():
-                note = self._remove_staging(staging, reviewed_sha, stems)
+            if staging_created:
+                note = sm.cleanup_package(staging_created)
                 if note:
                     notes.append("staging cleanup: " + note)
             detail = str(e)
@@ -394,48 +393,3 @@ class CreateRevisedCopyFlow:
             self._set_status("revised copy failed (truthful failure, no success claimed): "
                              + detail, False)
             return {"ok": False, "status": "failed", "error": self._status_message}
-
-    # ----- safe removal helpers (identity-verified, own files only) -----------
-    def _remove_staging(self, staging, reviewed_sha, stems):
-        """Remove the disposable staging tree ONLY if it is verifiably this
-        attempt's snapshot copy. Returns None on successful removal, else a
-        truthful note (and leaves the tree in place)."""
-        try:
-            if not staging.is_dir():
-                return None  # already gone
-            if _sha(staging / sm.MANIFEST_NAME) != reviewed_sha:
-                return (f"staging manifest identity does not match this attempt's snapshot; "
-                        f"left in place: {staging}")
-            expected = {sm.MANIFEST_NAME} | {s["path"] for s in stems}
-            if set(_tree(staging)) != expected:
-                return (f"staging tree does not match this attempt's snapshot file set; "
-                        f"left in place: {staging}")
-            for s in stems:
-                if _sha(staging / s["path"]) != s["sha256"]:
-                    return (f"staging stem {s['path']} does not match the snapshot; left in "
-                            f"place: {staging}")
-            shutil.rmtree(staging)
-            if staging.exists():
-                return f"staging removal incomplete; left in place: {staging}"
-            return None
-        except OSError as e:
-            return f"staging removal failed ({e}); left in place: {staging}"
-
-    def _remove_output(self, dest, expected_out_files):
-        """Remove a failed attempt's output tree ONLY if it is verifiably what
-        this attempt's build created. Returns None on successful removal, else
-        a truthful note."""
-        try:
-            if not dest.exists():
-                return None
-            if not dest.is_dir():
-                return f"output path is not a directory; left in place: {dest}"
-            if set(_tree(dest)) != expected_out_files:
-                return (f"output tree does not match this attempt's build file set; left in "
-                        f"place: {dest}")
-            shutil.rmtree(dest)
-            if dest.exists():
-                return f"output removal incomplete; left in place: {dest}"
-            return None
-        except OSError as e:
-            return f"output removal failed ({e}); left in place: {dest}"

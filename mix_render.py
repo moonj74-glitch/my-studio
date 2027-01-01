@@ -96,7 +96,6 @@ import hashlib
 import io
 import json
 import math
-import shutil
 import struct
 import sys
 import wave
@@ -209,11 +208,12 @@ def read_stem_wav(path: Path, expect_rate: int, expect_frames: int, expect_sha: 
     (float64, extensible, ...) is REFUSED clearly. The tag is checked
     EXPLICITLY - newer stdlib wave versions open float files, so support
     must never be assumed from wave.open succeeding."""
-    if _sha(path) != expect_sha:
+    audio = path.read_bytes()
+    if hashlib.sha256(audio).hexdigest() != expect_sha:
         raise RenderError(f"stem {path.name}: sha256 does not match the reviewed manifest "
                           f"(source changed at the render boundary); render refused")
     try:
-        info = sm.wav_info(path)
+        info = sm.wav_info(path, audio)
     except sm.ManifestError as e:
         raise RenderError(f"stem {path.name}: {e}; render refused")
     tag = info["format_tag"]
@@ -242,8 +242,12 @@ def read_stem_wav(path: Path, expect_rate: int, expect_frames: int, expect_sha: 
     if info["frames"] != expect_frames:
         raise RenderError(f"stem {path.name}: frame count {info['frames']} does not match "
                           f"the reviewed manifest ({expect_frames}); render refused")
+    if tag == 3:  # Not all stdlib wave versions accept IEEE float.
+        start = info["data_offset"]
+        raw = audio[start:start + expect_frames * channels * sampwidth]
+        return _decode_pcm(raw, sampwidth, channels, format_tag=tag)
     try:
-        w = wave.open(str(path), "rb")
+        w = wave.Wave_read(io.BytesIO(audio))
     except wave.Error as e:
         raise RenderError(f"stem {path.name}: unsupported WAV format ({e}); "
                           f"render refused")
@@ -392,6 +396,7 @@ class MixRenderFlow:
         fresh, draft_map = self._precheck(out_path, trim_db, ident)
         if fresh is None:
             return {"ok": False, "status": "refused", "error": self._status_message}
+        self._requested_draft = draft_map
         self._pending = {"out": str(out_path), "trim_db": trim_db,
                          "source_package": ident["package"],
                          "reviewed_manifest_sha256": ident["manifest_sha256"]}
@@ -465,6 +470,9 @@ class MixRenderFlow:
                              "deliberately", False)
             return {"ok": False, "status": "refused", "error": self._status_message}
         fresh, draft_map = self._precheck(pend["out"], pend["trim_db"], ident)
+        if fresh is not None and draft_map != self._requested_draft:
+            self._set_status("Draft changed since preview; review and confirm again. Nothing written.", False)
+            return {"ok": False, "status": "refused", "error": self._status_message}
         if fresh is None:
             return {"ok": False, "status": "refused", "error": self._status_message}
         return {"ok": True, "status": "captured",
@@ -494,21 +502,23 @@ class MixRenderFlow:
                              f"written): {staging}", False)
             return {"ok": False, "status": "refused", "error": self._status_message}
         source_before = _tree(pkg)
-        if _sha(pkg / sm.MANIFEST_NAME) != reviewed_sha:
+        manifest_bytes = (pkg / sm.MANIFEST_NAME).read_bytes()
+        if hashlib.sha256(manifest_bytes).hexdigest() != reviewed_sha:
             self._set_status("mix render refused: source manifest identity changed before the "
                              "copy boundary; nothing written", False)
             return {"ok": False, "status": "refused", "error": self._status_message}
-        src_manifest = json.loads((pkg / sm.MANIFEST_NAME).read_text(encoding="utf-8"))
+        src_manifest = json.loads(manifest_bytes)
         stems = src_manifest["stems"]
         rate = src_manifest["sample_rate"]
         duration = src_manifest["duration_frames"]
-        staging_created = False
+        staging_created = []
+        fitting_trim = None
         out_created = False
         created = []
         try:
             # 1. identity-bound disposable coherent reviewed snapshot
-            smv.restore_package(pkg, staging, expected_manifest_sha256=reviewed_sha)
-            staging_created = True
+            smv.restore_package(pkg, staging, expected_manifest_sha256=reviewed_sha,
+                                ownership=staging_created)
             # 2. render FROM THE SNAPSHOT (source package never read for audio)
             any_solo = any(draft_map[_key(s["name"])]["solo"] for s in stems)
             left = [0.0] * duration
@@ -548,17 +558,21 @@ class MixRenderFlow:
                     if ax > peak:
                         peak = ax
             if peak > FULL_SCALE:
+                fit = (trim_db or 0.0) + 20.0 * math.log10(FULL_SCALE / peak)
+                fitting_trim = math.floor(fit * 10) / 10
                 raise RenderError(
                     f"mix would clip: measured peak {peak:.6f} exceeds 16-bit full scale "
                     f"({FULL_SCALE:.6f}); no file written and nothing was clipped or "
-                    f"normalized - choose an explicit common gain trim (e.g. --trim -6) or "
+                    f"normalized - choose an explicit common gain trim (--trim {fitting_trim}) or "
                     f"lower the draft gains and render again")
             # 4. write: explicit NEW destination, exclusive creation only
             data = _encode_output_wav(left, right, rate)
             sm._exclusive_write(out, data, created)
             out_created = True
             # 5. verify the WRITTEN file: format, exact frames, re-measured peak
-            with wave.open(str(out), "rb") as w:
+            if out.read_bytes() != data:
+                raise RenderError("written mix differs from the encoded audio")
+            with wave.Wave_read(io.BytesIO(data)) as w:
                 v_channels = w.getnchannels()
                 v_width = w.getsampwidth()
                 v_rate = w.getframerate()
@@ -590,7 +604,7 @@ class MixRenderFlow:
             if problems:
                 raise RenderError("output/source checks failed: " + "; ".join(problems))
             # 7. staging cleanup - only after identity verification
-            cleanup_note = self._remove_staging(staging, reviewed_sha, stems)
+            cleanup_note = sm.cleanup_package(staging_created)
             if cleanup_note is not None:
                 self._set_status("mix render completed at " + str(out) + " and passed all "
                                  "checks, BUT staging cleanup was incomplete: "
@@ -605,7 +619,9 @@ class MixRenderFlow:
                 self._set_status("mix render completed but the shared session state changed "
                                  "unexpectedly; re-select deliberately", False)
                 return {"ok": False, "status": "failed", "error": self._status_message}
-            out_sha = _sha(out)
+            out_sha = hashlib.sha256(data).hexdigest()
+            if _sha(out) != out_sha:
+                raise RenderError("mix changed after verification")
             peak_dbfs = 20.0 * math.log10(written_peak) if written_peak > 0 else float("-inf")
             msg = (f"offline synthetic mix render created and verified: {out} | 16-bit PCM "
                    f"stereo at {rate} Hz, exactly {duration} frames | {mixed} stem(s) mixed "
@@ -630,12 +646,12 @@ class MixRenderFlow:
             # truthful failure: clean up ONLY what this attempt verifiably created
             notes = []
             if created:
-                failures = sm._cleanup_created([p for p in created if p.is_file()])
+                failures = sm._cleanup_created(created)
                 note = sm._cleanup_note(failures)
                 if failures:
                     notes.append("output cleanup: " + note)
-            if staging_created or staging.exists():
-                note = self._remove_staging(staging, reviewed_sha, stems)
+            if staging_created:
+                note = sm.cleanup_package(staging_created)
                 if note:
                     notes.append("staging cleanup: " + note)
             detail = str(e)
@@ -648,27 +664,5 @@ class MixRenderFlow:
                 detail += " | cleanup complete: only files created by this attempt were removed"
             self._set_status("mix render failed (truthful failure, no success claimed): "
                              + detail, False)
-            return {"ok": False, "status": "failed", "error": self._status_message}
-
-    # ----- safe staging removal (identity-verified, own files only) -----------
-    def _remove_staging(self, staging, reviewed_sha, stems):
-        try:
-            if not staging.is_dir():
-                return None
-            if _sha(staging / sm.MANIFEST_NAME) != reviewed_sha:
-                return (f"staging manifest identity does not match this attempt's snapshot; "
-                        f"left in place: {staging}")
-            expected = {sm.MANIFEST_NAME} | {s["path"] for s in stems}
-            if set(_tree(staging)) != expected:
-                return (f"staging tree does not match this attempt's snapshot file set; "
-                        f"left in place: {staging}")
-            for s in stems:
-                if _sha(staging / s["path"]) != s["sha256"]:
-                    return (f"staging stem {s['path']} does not match the snapshot; left in "
-                            f"place: {staging}")
-            shutil.rmtree(staging)
-            if staging.exists():
-                return f"staging removal incomplete; left in place: {staging}"
-            return None
-        except OSError as e:
-            return f"staging removal failed ({e}); left in place: {staging}"
+            return {"ok": False, "status": "failed", "error": self._status_message,
+                    "fitting_trim": fitting_trim}

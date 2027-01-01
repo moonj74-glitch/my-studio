@@ -133,10 +133,10 @@ class MixPlanPanel:
         self.refresh()
 
     def _apply_track(self, name, gain_var, pan_var, mute_var, solo_var):
-        self.panel.apply_gain_text(name, gain_var.get())
-        self.panel.apply_pan_text(name, pan_var.get())
-        self.panel.set_mute_value(name, mute_var.get())
-        self.panel.set_solo_value(name, solo_var.get())
+        if (self.panel.apply_gain_text(name, gain_var.get())["ok"]
+                and self.panel.apply_pan_text(name, pan_var.get())["ok"]):
+            self.panel.set_mute_value(name, mute_var.get())
+            self.panel.set_solo_value(name, solo_var.get())
         self.refresh()
 
     def _reset_track(self, name):

@@ -73,7 +73,6 @@ frame-count, gain/trim and no-implicit-normalization behavior is unchanged
 no-overwrite and .inprogress verify/publish rules are preserved.
 """
 import sys
-import math
 import os
 import queue
 import re
@@ -404,7 +403,14 @@ class SharedSessionWindow:
                 self.render_status_var.set("Render completed and verified, but the chosen file appeared meanwhile - nothing overwritten; the verified file remains at " + str(temp))
             else:
                 try:
-                    os.rename(str(temp), str(final))
+                    if temp.is_symlink() or mrd._sha(temp) != res["output_sha256"]:
+                        raise OSError("temporary audio changed since verification")
+                    if os.name == "nt":
+                        os.rename(temp, final)  # Windows refuses an existing target
+                    else:
+                        os.link(temp, final)  # POSIX rename could overwrite a new take
+                        if temp.samefile(final):
+                            temp.unlink()
                     self.render_status_var.set(
                         "Rendered: " + str(final)
                         + " | length " + str(res.get("frames")) + " frames at "
@@ -414,7 +420,7 @@ class SharedSessionWindow:
                         + " dBFS, sample peak only)"
                         + " | nobody has listened to this file - no listening or sound-quality claim.")
                 except OSError as e:
-                    self.render_status_var.set("Render completed and verified at " + str(temp) + " but publishing to " + str(final) + " failed: " + str(e) + " - the verified file remains at " + str(temp))
+                    self.render_status_var.set(f"Publication failed or incomplete: {e}. Check {temp} and {final}.")
             self._render_final = None
             self._render_temp = None
             self._render_retry_available = False
@@ -422,10 +428,9 @@ class SharedSessionWindow:
         else:
             err = res.get("error") or self.render_flow.status()["message"]
             m = re.search(r"measured peak ([0-9.]+)", err)
-            if m and "would clip" in err:
+            fit = res.get("fitting_trim")
+            if m and fit is not None:
                 peak = float(m.group(1))
-                fit = (math.floor((20.0 * math.log10(mrd.FULL_SCALE / peak)) * 10.0) / 10.0
-                       if peak > 0 else 0.0)
                 self.render_status_var.set(
                     err + " | In plain words: the mix would be too loud (measured peak "
                     + format(peak, ".6f") + "); a gain trim of about " + format(fit, ".1f")

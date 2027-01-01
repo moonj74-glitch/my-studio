@@ -328,7 +328,7 @@ def main(argv):
                   file=sys.stderr)
             return 2
         except Exception as e:
-            failures = sm._cleanup_created([p for p in created if p.is_file()]) + sm._cleanup_dirs(created)
+            failures = sm._cleanup_created(created)
             note = sm._cleanup_note(failures)
             print("preview refused: output write failed: " + str(e) + " [" + note + "]",
                   file=sys.stderr)

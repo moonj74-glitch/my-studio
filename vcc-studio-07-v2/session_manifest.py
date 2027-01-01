@@ -86,10 +86,11 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def wav_info(path: Path) -> dict:
+def wav_info(path: Path, buf=None) -> dict:
     """Minimal RIFF/WAVE parse: sample rate, channels, bits, frames."""
     try:
-        buf = path.read_bytes()
+        if buf is None:
+            buf = path.read_bytes()
     except OSError as e:
         raise ManifestError(f"unreadable WAV {path.name}: {e}")
     if len(buf) < 44 or buf[0:4] != b"RIFF" or buf[8:12] != b"WAVE":
@@ -99,6 +100,8 @@ def wav_info(path: Path) -> dict:
         cid = buf[pos:pos + 4]
         size = int.from_bytes(buf[pos + 4:pos + 8], "little")
         body = pos + 8
+        if body + size > len(buf) or (cid == b"fmt " and size < 16):
+            raise ManifestError(f"truncated WAV chunk: {path}")
         if cid == b"fmt ":
             fmt = {
                 "format_tag": int.from_bytes(buf[body:body + 2], "little"),
@@ -107,6 +110,7 @@ def wav_info(path: Path) -> dict:
                 "bits_per_sample": int.from_bytes(buf[body + 14:body + 16], "little"),
             }
         elif cid == b"data":
+            data_offset = body
             data_size = size
         pos = body + size + (size % 2)
     if fmt is None or data_size is None:
@@ -114,10 +118,13 @@ def wav_info(path: Path) -> dict:
     if fmt["channels"] < 1 or fmt["bits_per_sample"] % 8 != 0:
         raise ManifestError(f"unsupported WAV fmt in {path.name}: {fmt}")
     bytes_per_frame = fmt["channels"] * (fmt["bits_per_sample"] // 8)
+    if not bytes_per_frame or data_size % bytes_per_frame:
+        raise ManifestError(f"invalid or incomplete WAV frame: {path}")
     return {
         "format_tag": fmt["format_tag"], "channels": fmt["channels"],
         "sample_rate": fmt["sample_rate"], "bits_per_sample": fmt["bits_per_sample"],
         "frames": data_size // bytes_per_frame, "size_bytes": len(buf),
+        "data_offset": data_offset,
     }
 
 
@@ -303,8 +310,8 @@ def _exclusive_write(path: Path, data: bytes, created: list):
     partial file inside the cleanup list, and cleanup never touches
     pre-existing files (the 03-v2 convention is preserved by "xb" itself)."""
     f = open(path, "xb")
-    created.append(path)
     with f:
+        created.append((path, os.fstat(f.fileno()), hashlib.sha256(data).digest()))
         f.write(data)
 
 
@@ -313,8 +320,15 @@ def _cleanup_created(created: list):
     (path, error) for anything that could NOT be removed so callers report
     truthfully (v1.2.0: failures are no longer silently swallowed)."""
     failures = []
-    for p in reversed(created):
+    for entry in reversed(created):
+        if isinstance(entry, Path):  # directories are handled separately
+            continue
+        p, identity, digest = entry
         try:
+            if (not os.path.samestat(identity, p.lstat())
+                    or hashlib.sha256(p.read_bytes()).digest() != digest):
+                failures.append((str(p), "file replaced or incomplete; left in place"))
+                continue
             p.unlink()
         except OSError as e:
             failures.append((str(p), str(e)))
@@ -325,7 +339,7 @@ def _cleanup_dirs(created: list):
     """Best-effort rmdir of directories this operation created, deepest first;
     returns (path, error) failures (v1.2.0)."""
     failures = []
-    for d in reversed([p for p in created if p.is_dir()]):
+    for d in reversed([p for p in created if isinstance(p, Path)]):
         try:
             d.rmdir()
         except OSError as e:
@@ -343,7 +357,13 @@ def _cleanup_note(failures) -> str:
             + "; no verified result may be claimed")
 
 
-def build_package(stem_sources, package_dir, tempo_bpm=96.0, sample_rate=None) -> dict:
+def cleanup_package(created):
+    """Never recursively delete a folder: it may now contain someone else's takes."""
+    failures = _cleanup_created(created) + _cleanup_dirs(created)
+    return _cleanup_note(failures) if failures else None
+
+
+def build_package(stem_sources, package_dir, tempo_bpm=96.0, sample_rate=None, *, ownership=None) -> dict:
     """Build a NEW isolated package from synthetic stem sources.
     stem_sources: list of dicts {name, src, gain_db, pan, mute, solo, start_frame}.
     All validation BEFORE any write; explicit NEW destination (refuse existing);
@@ -429,13 +449,15 @@ def build_package(stem_sources, package_dir, tempo_bpm=96.0, sample_rate=None) -
             _exclusive_write(pkg / s["path"], p["src"].read_bytes(), created)
         _exclusive_write(pkg / MANIFEST_NAME, manifest_text.encode("utf-8"), created)
     except Exception as e:
-        failures = _cleanup_created([p for p in created if p.is_file()]) + _cleanup_dirs(created)
+        failures = _cleanup_created(created) + _cleanup_dirs(created)
         note = _cleanup_note(failures)
         if isinstance(e, ManifestError):
             raise ManifestError(f"{e} [{note}]")
         raise ManifestError(f"build failed: {e} [{note}]")
 
     report = verify_package(pkg)  # roundtrip verify immediately after build
+    if ownership is not None:
+        ownership.extend(created)
     return {"ok": True, "status": "BUILT-AND-VERIFIED", "package": str(pkg),
             "manifest": manifest, "verify": report,
             "manifest_sha256": sha256_file(pkg / MANIFEST_NAME)}
@@ -530,7 +552,7 @@ def restore_package(package_dir, dest_dir) -> dict:
                 "source identity/content/metadata no longer agree with the snapshot; "
                 "originals-unchanged claim refused")
     except Exception as e:
-        failures = _cleanup_created([p for p in created if p.is_file()]) + _cleanup_dirs(created)
+        failures = _cleanup_created(created) + _cleanup_dirs(created)
         note = _cleanup_note(failures)
         if isinstance(e, ManifestError):
             raise ManifestError(f"{e} [{note}]")

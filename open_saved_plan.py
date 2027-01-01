@@ -86,6 +86,8 @@ class OpenSavedPlanFlow:
         session only. Returns the validated new model or None (status set)."""
         try:
             validated = mpi.load_mix_plan(ident["package"], plan_path)
+            if validated.summary()["manifest_sha256"] != ident["manifest_sha256"]:
+                raise mpi.PlanImportError("session changed since review; re-select it first")
         except mpi.PlanImportError as e:
             self._set_status(f"saved mix plan refused: {e}; the open draft is unchanged", False)
             return None
